@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: workdesk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-workdesk}
+      POSTGRES_USER: ${POSTGRES_USER:-workdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-workdesk_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - workdesk-postgres-data:/var/lib/postgresql/data
+
+  private-files:
+    image: minio/minio:latest
+    container_name: workdesk-private-files
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-workdesk}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-workdesk_dev_secret}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - workdesk-private-files-data:/data
+
+volumes:
+  workdesk-postgres-data:
+  workdesk-private-files-data:
