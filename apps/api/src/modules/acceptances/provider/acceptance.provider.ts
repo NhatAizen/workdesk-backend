@@ -9,6 +9,7 @@ import {
   WorkOrder,
   WorkTask,
 } from '../../../database/entities';
+import { ListAcceptancesQuery } from '../dtos/query/list-acceptances.query';
 
 @Injectable()
 export class AcceptanceProvider {
@@ -67,6 +68,30 @@ export class AcceptanceProvider {
     });
   }
 
+  async findAll(filter: ListAcceptancesQuery): Promise<{ acceptances: Acceptance[]; total: number }> {
+    const query = this.acceptanceRepository
+      .createQueryBuilder('acceptance')
+      .where('acceptance.deletedFlag = :deletedFlag', { deletedFlag: false });
+    if (filter.workOrderId) {
+      query.andWhere('acceptance.workOrderId = :workOrderId', { workOrderId: filter.workOrderId });
+    }
+    if (filter.status) {
+      query.andWhere('acceptance.status = :status', { status: filter.status });
+    }
+    if (filter.search) {
+      query.andWhere('(acceptance.code ILIKE :search OR acceptance.title ILIKE :search)', {
+        search: `%${filter.search}%`,
+      });
+    }
+    const [acceptances, total] = await query
+      .orderBy('acceptance.createdDate', 'DESC')
+      .addOrderBy('acceptance.version', 'DESC')
+      .skip((filter.page - 1) * filter.limit)
+      .take(filter.limit)
+      .getManyAndCount();
+    return { acceptances, total };
+  }
+
   findItems(acceptanceId: string): Promise<AcceptanceItem[]> {
     return this.itemRepository.find({
       where: { acceptanceId, deletedFlag: false },
@@ -89,11 +114,12 @@ export class AcceptanceProvider {
   }
 
   async findLatestVersion(workOrderId: string): Promise<number> {
-    const result = await this.acceptanceRepository.findOne({
-      where: { workOrderId, deletedFlag: false },
-      order: { version: 'DESC' },
-    });
-    return result?.version ?? 0;
+    const result = await this.acceptanceRepository
+      .createQueryBuilder('acceptance')
+      .select('MAX(acceptance.version)', 'version')
+      .where('acceptance.workOrderId = :workOrderId', { workOrderId })
+      .getRawOne<{ version: string | null }>();
+    return Number(result?.version ?? 0);
   }
 
   createAcceptance(data: Partial<Acceptance>): Acceptance {
@@ -112,12 +138,23 @@ export class AcceptanceProvider {
     return this.itemRepository.save(items);
   }
 
-  async replaceItems(acceptanceId: string, items: AcceptanceItem[]): Promise<void> {
+  async replaceItems(acceptanceId: string, items: AcceptanceItem[], actorId: string): Promise<void> {
+    const now = new Date();
+    await this.itemRepository.manager.transaction(async (manager) => {
+      const itemRepository = manager.getRepository(AcceptanceItem);
+      await itemRepository.update(
+        { acceptanceId, deletedFlag: false },
+        { deletedFlag: true, modifiedBy: actorId, modifiedDate: now },
+      );
+      await itemRepository.save(items);
+    });
+  }
+
+  async softDeleteItems(acceptanceId: string, actorId: string, modifiedDate: Date): Promise<void> {
     await this.itemRepository.update(
       { acceptanceId, deletedFlag: false },
-      { deletedFlag: true },
+      { deletedFlag: true, modifiedBy: actorId, modifiedDate },
     );
-    await this.itemRepository.save(items);
   }
 
   createAudit(data: Partial<AuditLog>): AuditLog {

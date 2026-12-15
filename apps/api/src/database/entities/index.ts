@@ -1,6 +1,11 @@
 export { BaseEntity } from './base.entity';
 export { User } from './user.entity';
-export { SupportRequest } from './support-request.entity';
+export {
+  SupportRequest,
+  SupportRequestCategory,
+  SupportRequestPriority,
+  SupportRequestStatus,
+} from './support-request.entity';
 export { WorkOrder } from './work-order.entity';
 export { WorkGroup } from './work-group.entity';
 export { WorkTask } from './work-task.entity';

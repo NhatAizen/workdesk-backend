@@ -6,9 +6,6 @@ export class WorkOrder extends BaseEntity {
   @Column({ length: 30, unique: true })
   code!: string;
 
-  @Column({ name: 'request_id', type: 'uuid', nullable: true })
-  requestId!: string | null;
-
   @Column({ length: 240 })
   title!: string;
 

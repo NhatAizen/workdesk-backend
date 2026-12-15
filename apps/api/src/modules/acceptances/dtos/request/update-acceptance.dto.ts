@@ -1,19 +1,30 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
-import { AcceptanceStatus } from '../../constants/acceptance-status.enum';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 export class UpdateAcceptanceItemDto {
+  @ApiProperty({ format: 'uuid', description: 'Task đã hoàn thành được đưa vào biên bản' })
   @IsUUID('4')
-  @IsString()
-  id!: string;
+  sourceTaskId!: string;
 
+  @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
   @IsNotEmpty()
   @IsString()
-  @MaxLength(240)
+  @MaxLength(255)
   functionName?: string;
 
+  @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   description?: string;
@@ -23,42 +34,46 @@ export class UpdateAcceptanceDto {
   @ApiPropertyOptional({ type: [UpdateAcceptanceItemDto] })
   @IsOptional()
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => UpdateAcceptanceItemDto)
   items?: UpdateAcceptanceItemDto[];
-  @ApiPropertyOptional()
+
+  @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @IsNotEmpty()
   @IsString()
-  @MaxLength(240)
+  @MaxLength(255)
   title?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ format: 'date' })
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   acceptanceDate?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 150 })
   @IsOptional()
   @IsString()
-  @MaxLength(60)
+  @MaxLength(150)
   acceptanceNumber?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
   @IsString()
-  @MaxLength(240)
+  @MaxLength(255)
   partyA?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
   @IsString()
-  @MaxLength(240)
+  @MaxLength(255)
   partyB?: string;
 
-  @ApiPropertyOptional({ enum: AcceptanceStatus })
+  @ApiPropertyOptional({ maxLength: 150 })
   @IsOptional()
-  @IsEnum(AcceptanceStatus)
-  conclusion?: AcceptanceStatus;
+  @IsString()
+  @MaxLength(150)
+  conclusion?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

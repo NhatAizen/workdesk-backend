@@ -9,7 +9,7 @@ export class AcceptanceItem extends BaseEntity {
   @Column({ name: 'source_task_id', type: 'uuid' })
   sourceTaskId!: string;
 
-  @Column({ name: 'function_name', length: 240 })
+  @Column({ name: 'function_name', type: 'varchar', length: 255 })
   functionName!: string;
 
   @Column({ type: 'text' })

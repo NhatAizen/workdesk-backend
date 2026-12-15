@@ -5,9 +5,9 @@ import { resolve } from 'node:path';
 import { HealthController } from './health.controller';
 import { entities } from './database/entities';
 import { AuthModule } from './modules/auth/auth.module';
-import { SupportRequestsModule } from './modules/support-requests/support-requests.module';
 import { AcceptancesModule } from './modules/acceptances/acceptances.module';
 import { ShareSignModule } from './modules/share-sign/share-sign.module';
+import { SupportRequestsModule } from './modules/support-requests/support-requests.module';
 
 @Module({
   imports: [
@@ -24,9 +24,9 @@ import { ShareSignModule } from './modules/share-sign/share-sign.module';
       autoLoadEntities: false,
     }),
     AuthModule,
-    SupportRequestsModule,
     AcceptancesModule,
     ShareSignModule,
+    SupportRequestsModule,
   ],
   controllers: [HealthController],
 })

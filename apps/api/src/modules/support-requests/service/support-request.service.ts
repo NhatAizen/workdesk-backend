@@ -5,68 +5,85 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { QueryFailedError } from 'typeorm';
+import {
+  AuditLog,
+  SupportRequest,
+  SupportRequestCategory,
+  SupportRequestPriority,
+  SupportRequestStatus,
+} from '../../../database/entities';
 import { AuthenticatedUser } from '../../auth/auth.types';
 import { UserRole } from '../../auth/constants/enums/user-role.enum';
-import { SupportRequest } from '../../../database/entities';
-import { CreateSupportRequestDto } from '../dtos/request/create-support-request.dto';
-import { UpdateSupportRequestDto } from '../dtos/request/update-support-request.dto';
-import { UpdateSupportRequestStatusDto } from '../dtos/request/update-support-request-status.dto';
-import { ListSupportRequestsQuery } from '../dtos/query/list-support-requests.query';
-import { SupportRequestResponseDto } from '../dtos/response/support-request-response.dto';
-import { SupportRequestCategory } from '../constants/enums/support-request-category.enum';
-import { SupportRequestEvent } from '../constants/enums/support-request-event.enum';
-import { SupportRequestPriority } from '../constants/enums/support-request-priority.enum';
-import { SupportRequestStatus } from '../constants/enums/support-request-status.enum';
-import { SupportRequestErrorMessage } from '../constants/support-request-error-message';
+import { AssignSupportRequestDto } from '../dto/request/assign-support-request.dto';
+import { CloseSupportRequestDto } from '../dto/request/close-support-request.dto';
+import { CreateSupportRequestDto } from '../dto/request/create-support-request.dto';
+import { ListSupportRequestsQuery } from '../dto/query/list-support-requests.query';
+import { ResolveSupportRequestDto } from '../dto/request/resolve-support-request.dto';
+import { RejectSupportRequestDto } from '../dto/request/reject-support-request.dto';
+import { SupportRequestResponseDto } from '../dto/response/support-request-response.dto';
+import { UpdateSupportRequestDto } from '../dto/request/update-support-request.dto';
+import { SupportRequestEvent } from '../constants/support-request-event.enum';
 import { SupportRequestProvider } from '../provider/support-request.provider';
-import { AssignSupportRequestDto } from '../dtos/request/assign-support-request.dto';
-import { CloseSupportRequestDto } from '../dtos/request/close-support-request.dto';
-import { SupportRequestHistoryDto } from '../dtos/response/support-request-history.dto';
-import { SupportRequestAttachmentDto } from '../dtos/response/support-request-attachment.dto';
-import { Attachment } from '../../../database/entities';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { extname, resolve } from 'node:path';
 
 @Injectable()
 export class SupportRequestService {
+  private readonly codeAttempts = 5;
+
   constructor(private readonly provider: SupportRequestProvider) {}
 
-  async create(
-    dto: CreateSupportRequestDto,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestResponseDto> {
-    const request = this.provider.create({
-      code: await this.nextCode(),
-      title: dto.title.trim(),
-      requesterId: actor.id,
-      departmentId: dto.departmentId ?? actor.departmentId ?? null,
-      priority: dto.priority ?? SupportRequestPriority.MEDIUM,
-      category: dto.category ?? SupportRequestCategory.SUPPORT,
-      description: dto.description?.trim() ?? '',
-      status: SupportRequestStatus.NEW,
-      closedAt: null,
-      assigneeId: null,
-      closeReason: null,
-      createdBy: actor.id,
-      createdDate: new Date(),
-      modifiedBy: null,
-      modifiedDate: null,
-      deletedFlag: false,
-    });
-    const saved = await this.provider.save(request);
+  async create(dto: CreateSupportRequestDto, actor: AuthenticatedUser): Promise<SupportRequestResponseDto> {
+    const now = new Date();
+    let saved: SupportRequest | undefined;
+    for (let attempt = 0; attempt < this.codeAttempts; attempt += 1) {
+      const request = this.provider.create({
+        code: this.createCode(now),
+        title: dto.title.trim(),
+        description: dto.description?.trim() ?? null,
+        category: dto.category ?? SupportRequestCategory.SUPPORT,
+        priority: dto.priority ?? SupportRequestPriority.MEDIUM,
+        status: SupportRequestStatus.NEW,
+        requesterId: actor.id,
+        departmentId: dto.departmentId !== undefined ? dto.departmentId : actor.departmentId,
+        assigneeId: null,
+        closedAt: null,
+        closeReason: null,
+        createdBy: actor.id,
+        createdDate: now,
+        modifiedBy: null,
+        modifiedDate: null,
+        deletedFlag: false,
+      });
+
+      try {
+        saved = await this.provider.save(request);
+        break;
+      } catch (error) {
+        if (!this.isCodeConflict(error)) throw error;
+      }
+    }
+    if (!saved) {
+      throw new ConflictException('Không thể tạo mã phiếu duy nhất sau nhiều lần thử.');
+    }
+
     await this.audit(saved, actor, SupportRequestEvent.CREATED);
     return this.toResponse(saved);
   }
 
-  async findAll(
-    query: ListSupportRequestsQuery,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestResponseDto[]> {
+  async findAll(filter: ListSupportRequestsQuery, actor: AuthenticatedUser) {
     const requesterId = actor.role === UserRole.REQUESTER ? actor.id : undefined;
     const assigneeId = actor.role === UserRole.EXECUTOR ? actor.id : undefined;
-    const requests = await this.provider.findAll(query, requesterId, assigneeId);
-    return requests.map((request) => this.toResponse(request));
+    const { requests, total } = await this.provider.findAll(filter, requesterId, assigneeId);
+    return {
+      data: requests.map((request) => this.toResponse(request)),
+      pagination: {
+        page: filter.page,
+        limit: filter.limit,
+        total,
+        totalPages: Math.ceil(total / filter.limit),
+      },
+    };
   }
 
   async findOne(id: string, actor: AuthenticatedUser): Promise<SupportRequestResponseDto> {
@@ -81,74 +98,52 @@ export class SupportRequestService {
   ): Promise<SupportRequestResponseDto> {
     const request = await this.getAccessibleRequest(id, actor);
     this.ensureNotClosed(request);
-    this.ensureCanOperate(request, actor);
+    if (actor.role === UserRole.REQUESTER && request.requesterId !== actor.id) {
+      throw new ForbiddenException('Không có quyền sửa phiếu này.');
+    }
+    if (actor.role === UserRole.EXECUTOR && request.assigneeId !== actor.id) {
+      throw new ForbiddenException('Không có quyền sửa phiếu này.');
+    }
+    if (dto.status === SupportRequestStatus.CLOSED) {
+      throw new BadRequestException('Dùng endpoint đóng phiếu để chuyển sang trạng thái CLOSED.');
+    }
+    if (dto.status === SupportRequestStatus.RESOLVED) {
+      throw new BadRequestException('Dùng endpoint báo cáo hoàn thành để chuyển sang trạng thái RESOLVED.');
+    }
+    if (
+      dto.status !== undefined &&
+      actor.role === UserRole.REQUESTER
+    ) {
+      throw new ForbiddenException('Chỉ người thực hiện hoặc điều phối mới được cập nhật trạng thái.');
+    }
+    if (
+      dto.status === SupportRequestStatus.IN_PROGRESS &&
+      request.status !== SupportRequestStatus.NEW &&
+      request.status !== SupportRequestStatus.IN_PROGRESS
+    ) {
+      throw new BadRequestException('Chỉ phiếu mới mới được chuyển sang IN_PROGRESS.');
+    }
+    if (
+      dto.status !== undefined &&
+      dto.status !== request.status &&
+      !(request.status === SupportRequestStatus.NEW && dto.status === SupportRequestStatus.IN_PROGRESS)
+    ) {
+      throw new BadRequestException('Trạng thái phiếu không thể chuyển theo yêu cầu này.');
+    }
 
     Object.assign(request, {
       ...(dto.title !== undefined && { title: dto.title.trim() }),
-      ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
-      ...(dto.priority !== undefined && { priority: dto.priority }),
+      ...(dto.description !== undefined && { description: dto.description?.trim() ?? null }),
       ...(dto.category !== undefined && { category: dto.category }),
-      ...(dto.description !== undefined && { description: dto.description.trim() }),
+      ...(dto.priority !== undefined && { priority: dto.priority }),
+      ...(dto.status !== undefined && { status: dto.status }),
+      ...(dto.departmentId !== undefined && { departmentId: dto.departmentId }),
       modifiedBy: actor.id,
       modifiedDate: new Date(),
     });
 
     const saved = await this.provider.save(request);
-    await this.audit(saved, actor, SupportRequestEvent.UPDATED);
-    return this.toResponse(saved);
-  }
-
-  async updateStatus(
-    id: string,
-    dto: UpdateSupportRequestStatusDto,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestResponseDto> {
-    const request = await this.getAccessibleRequest(id, actor);
-    this.ensureOperator(request, actor);
-    this.ensureNotClosed(request);
-    if (!this.canTransition(request.status as SupportRequestStatus, dto.status)) {
-      throw new BadRequestException(
-        SupportRequestErrorMessage.INVALID_STATUS_TRANSITION,
-      );
-    }
-
-    const previousStatus = request.status as SupportRequestStatus;
-    request.status = dto.status;
-    request.modifiedBy = actor.id;
-    request.modifiedDate = new Date();
-    if (dto.status === SupportRequestStatus.CLOSED) {
-      request.closedAt = new Date();
-    }
-
-    const saved = await this.provider.save(request);
-    await this.audit(saved, actor, SupportRequestEvent.STATUS_UPDATED, {
-    from: previousStatus,
-      to: dto.status,
-    });
-    return this.toResponse(saved);
-  }
-
-  async close(
-    id: string,
-    dto: CloseSupportRequestDto,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestResponseDto> {
-    const request = await this.getAccessibleRequest(id, actor);
-    this.ensureOperator(request, actor);
-    if (request.status === SupportRequestStatus.CLOSED) {
-      throw new ConflictException(SupportRequestErrorMessage.ALREADY_CLOSED);
-    }
-
-    request.status = SupportRequestStatus.CLOSED;
-    request.closedAt = new Date();
-    request.closeReason = dto.reason.trim();
-    request.modifiedBy = actor.id;
-    request.modifiedDate = new Date();
-
-    const saved = await this.provider.save(request);
-    await this.audit(saved, actor, SupportRequestEvent.CLOSED, {
-      reason: saved.closeReason,
-    });
+    await this.audit(saved, actor, SupportRequestEvent.UPDATED, { fields: Object.keys(dto) });
     return this.toResponse(saved);
   }
 
@@ -158,238 +153,156 @@ export class SupportRequestService {
     actor: AuthenticatedUser,
   ): Promise<SupportRequestResponseDto> {
     if (actor.role !== UserRole.COORDINATOR) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
+      throw new ForbiddenException('Chỉ điều phối mới được gán người xử lý.');
     }
     const request = await this.getAccessibleRequest(id, actor);
     this.ensureNotClosed(request);
-    const assignee = await this.provider.findUserById(dto.assigneeId);
-    if (
-      !assignee ||
-      assignee.deletedFlag ||
-      assignee.status !== 'active' ||
-      ![UserRole.EXECUTOR, UserRole.COORDINATOR].includes(assignee.role as UserRole)
-    ) {
-      throw new BadRequestException('Người phụ trách không hợp lệ.');
+
+    let assigneeId: string | null = null;
+    if (dto.assigneeId) {
+      const assignee = await this.provider.findUserById(dto.assigneeId);
+      if (
+        !assignee ||
+        assignee.status !== 'active' ||
+        ![UserRole.EXECUTOR, UserRole.COORDINATOR].includes(assignee.role as UserRole)
+      ) {
+        throw new BadRequestException('Người xử lý không hợp lệ.');
+      }
+      assigneeId = assignee.id;
     }
 
-    request.assigneeId = assignee.id;
+    request.assigneeId = assigneeId;
     request.modifiedBy = actor.id;
     request.modifiedDate = new Date();
     const saved = await this.provider.save(request);
-    await this.audit(saved, actor, SupportRequestEvent.UPDATED, {
-      assigneeId: assignee.id,
+    await this.audit(saved, actor, SupportRequestEvent.ASSIGNED, { assigneeId });
+    return this.toResponse(saved);
+  }
+
+  async close(
+    id: string,
+    dto: CloseSupportRequestDto,
+    actor: AuthenticatedUser,
+  ): Promise<SupportRequestResponseDto> {
+    if (actor.role !== UserRole.COORDINATOR) {
+      throw new ForbiddenException('Chỉ điều phối mới được nghiệm thu và đóng phiếu.');
+    }
+    const request = await this.getAccessibleRequest(id, actor);
+    if (request.status !== SupportRequestStatus.RESOLVED) {
+      throw new BadRequestException('Chỉ phiếu đã RESOLVED mới được nghiệm thu và đóng.');
+    }
+
+    request.status = SupportRequestStatus.CLOSED;
+    request.closedAt = new Date();
+    request.closeReason = dto.closeReason?.trim() || null;
+    request.modifiedBy = actor.id;
+    request.modifiedDate = new Date();
+    const saved = await this.provider.save(request);
+    await this.audit(saved, actor, SupportRequestEvent.CLOSED, { closeReason: saved.closeReason });
+    return this.toResponse(saved);
+  }
+
+  async resolve(
+    id: string,
+    dto: ResolveSupportRequestDto,
+    actor: AuthenticatedUser,
+  ): Promise<SupportRequestResponseDto> {
+    if (actor.role !== UserRole.EXECUTOR) {
+      throw new ForbiddenException('Chỉ người thực hiện mới được báo cáo hoàn thành.');
+    }
+    const request = await this.provider.findById(id);
+    if (!request) {
+      throw new NotFoundException('Không tìm thấy phiếu hỗ trợ.');
+    }
+    if (request.assigneeId !== actor.id) {
+      throw new ForbiddenException('Chỉ người được phân công mới được báo cáo hoàn thành.');
+    }
+    if (request.status !== SupportRequestStatus.IN_PROGRESS) {
+      throw new BadRequestException('Chỉ phiếu IN_PROGRESS mới được báo cáo hoàn thành.');
+    }
+
+    request.resolutionNote = dto.resolutionNote.trim();
+    request.resolvedAt = new Date();
+    request.status = SupportRequestStatus.RESOLVED;
+    request.modifiedBy = actor.id;
+    request.modifiedDate = new Date();
+
+    const saved = await this.provider.save(request);
+    await this.audit(saved, actor, SupportRequestEvent.RESOLVED, {
+      resolutionNote: saved.resolutionNote,
     });
     return this.toResponse(saved);
   }
 
-  async getHistory(
+  async reject(
     id: string,
+    dto: RejectSupportRequestDto,
     actor: AuthenticatedUser,
-  ): Promise<SupportRequestHistoryDto[]> {
-    await this.getAccessibleRequest(id, actor);
-    const logs = await this.provider.findAuditByResource(id);
-    return logs.map((log) => ({
-      id: log.id,
-      actorId: log.actorId,
-      event: log.event,
-      metadata: log.metadata,
-      createdAt: log.createdDate,
-    }));
-  }
-
-  async listAttachments(
-    id: string,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestAttachmentDto[]> {
-    await this.getAccessibleRequest(id, actor);
-    const attachments = await this.provider.findAttachments(id);
-    return attachments.map((attachment) => this.toAttachmentResponse(attachment));
-  }
-
-  async findAttachment(
-    requestId: string,
-    attachmentId: string,
-    actor: AuthenticatedUser,
-  ): Promise<Attachment> {
-    await this.getAccessibleRequest(requestId, actor);
-    const attachment = await this.provider.findAttachmentById(attachmentId);
-    if (!attachment || attachment.parentType !== 'support_request' || attachment.parentId !== requestId) {
-      throw new NotFoundException('Không tìm thấy tệp đính kèm.');
-    }
-    this.validateAttachmentFile(attachment.fileName, attachment.mime);
-    return attachment;
-  }
-
-  async uploadAttachment(
-    requestId: string,
-    file: {
-      originalname: string;
-      mimetype: string;
-      size: number;
-      buffer: Buffer;
-    },
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequestAttachmentDto> {
-    const request = await this.getAccessibleRequest(requestId, actor);
-    if (actor.role === UserRole.EXECUTOR) {
-      this.ensureOperator(request, actor);
-    }
-    if (actor.role === UserRole.REQUESTER && request.requesterId !== actor.id) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
-    }
-    if (!file?.buffer?.length) {
-      throw new BadRequestException('Tệp đính kèm không được rỗng.');
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      throw new BadRequestException('Tệp đính kèm không được vượt quá 10 MB.');
-    }
-    this.validateAttachmentFile(file.originalname, file.mimetype);
-
-    const checksum = createHash('sha256').update(file.buffer).digest('hex');
-    const storageDir = resolve(process.env.PRIVATE_UPLOAD_DIR ?? 'storage/support-requests');
-    await mkdir(storageDir, { recursive: true });
-    const safeExtension = extname(file.originalname).slice(0, 10).toLowerCase();
-    const storageKey = `${randomUUID()}${safeExtension}`;
-    await writeFile(resolve(storageDir, storageKey), file.buffer, { flag: 'wx' });
-
-    const attachment = this.provider.createAttachment({
-      parentType: 'support_request',
-      parentId: requestId,
-      storageKey,
-      fileName: this.sanitizeFileName(file.originalname),
-      mime: file.mimetype,
-      size: String(file.size),
-      checksum,
-      createdBy: actor.id,
-      createdDate: new Date(),
-      modifiedBy: null,
-      modifiedDate: null,
-      deletedFlag: false,
-    });
-    const saved = await this.provider.saveAttachment(attachment);
-    await this.audit(request, actor, SupportRequestEvent.UPDATED, {
-      attachmentId: saved.id,
-      fileName: saved.fileName,
-    });
-    return this.toAttachmentResponse(saved);
-  }
-
-  async deleteAttachment(
-    requestId: string,
-    attachmentId: string,
-    actor: AuthenticatedUser,
-  ): Promise<void> {
+  ): Promise<SupportRequestResponseDto> {
     if (actor.role !== UserRole.COORDINATOR) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
+      throw new ForbiddenException('Chỉ điều phối mới được từ chối nghiệm thu.');
     }
-    const request = await this.getAccessibleRequest(requestId, actor);
-    const attachment = await this.findAttachment(requestId, attachmentId, actor);
-    await this.provider.deleteAttachment(attachment);
-    const storageDir = resolve(process.env.PRIVATE_UPLOAD_DIR ?? 'storage/support-requests');
-    await unlink(resolve(storageDir, attachment.storageKey)).catch(() => undefined);
-    await this.audit(
-      request,
-      actor,
-      SupportRequestEvent.UPDATED,
-      { attachmentId, deletedFileName: attachment.fileName },
-    );
-  }
-
-  private async getAccessibleRequest(
-    id: string,
-    actor: AuthenticatedUser,
-  ): Promise<SupportRequest> {
     const request = await this.provider.findById(id);
     if (!request) {
-      throw new NotFoundException(SupportRequestErrorMessage.NOT_FOUND);
+      throw new NotFoundException('Không tìm thấy phiếu hỗ trợ.');
+    }
+    if (request.status !== SupportRequestStatus.RESOLVED) {
+      throw new BadRequestException('Chỉ phiếu RESOLVED mới được từ chối nghiệm thu.');
     }
 
+    const reason = dto.reason.trim();
+    request.status = SupportRequestStatus.IN_PROGRESS;
+    request.resolvedAt = null;
+    request.resolutionNote = `[Yêu cầu làm lại]: ${reason}`;
+    request.modifiedBy = actor.id;
+    request.modifiedDate = new Date();
+
+    const saved = await this.provider.save(request);
+    await this.audit(saved, actor, SupportRequestEvent.REJECTED, { reason });
+    return this.toResponse(saved);
+  }
+
+  async remove(id: string, actor: AuthenticatedUser): Promise<{ id: string; deleted: true }> {
+    if (actor.role !== UserRole.COORDINATOR) {
+      throw new ForbiddenException('Chỉ điều phối mới được xóa phiếu.');
+    }
+    const request = await this.getAccessibleRequest(id, actor);
+    request.deletedFlag = true;
+    request.modifiedBy = actor.id;
+    request.modifiedDate = new Date();
+    const saved = await this.provider.save(request);
+    await this.audit(saved, actor, SupportRequestEvent.DELETED);
+    return { id: saved.id, deleted: true };
+  }
+
+  private createCode(now: Date): string {
+    const timestamp = now.toISOString().slice(0, 19).replace(/\D/g, '');
+    const suffix = randomBytes(2).toString('hex').toUpperCase();
+    return `SR-${timestamp}-${suffix}`;
+  }
+
+  private isCodeConflict(error: unknown): boolean {
+    if (!(error instanceof QueryFailedError)) return false;
+    const driverError = error.driverError as { code?: string; constraint?: string };
+    return driverError.code === '23505' && Boolean(driverError.constraint?.includes('support_requests_code'));
+  }
+
+  private async getAccessibleRequest(id: string, actor: AuthenticatedUser): Promise<SupportRequest> {
+    const request = await this.provider.findById(id);
+    if (!request) throw new NotFoundException('Không tìm thấy phiếu hỗ trợ.');
     if (actor.role === UserRole.REQUESTER && request.requesterId !== actor.id) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
+      throw new NotFoundException('Không tìm thấy phiếu hỗ trợ.');
     }
     if (actor.role === UserRole.EXECUTOR && request.assigneeId !== actor.id) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
+      throw new NotFoundException('Không tìm thấy phiếu hỗ trợ.');
     }
     return request;
   }
 
   private ensureNotClosed(request: SupportRequest): void {
     if (request.status === SupportRequestStatus.CLOSED) {
-      throw new ConflictException(SupportRequestErrorMessage.CLOSED);
+      throw new ConflictException('Phiếu đã đóng.');
     }
-  }
-
-  private ensureCanOperate(request: SupportRequest, actor: AuthenticatedUser): void {
-    if (actor.role === UserRole.REQUESTER && request.requesterId !== actor.id) {
-      throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
-    }
-  }
-
-  private ensureOperator(request: SupportRequest, actor: AuthenticatedUser): void {
-    if (actor.role === UserRole.COORDINATOR) return;
-    if (actor.role === UserRole.EXECUTOR && request.assigneeId === actor.id) return;
-    throw new ForbiddenException(SupportRequestErrorMessage.NOT_FOUND);
-  }
-
-  private canTransition(
-    current: SupportRequestStatus,
-    next: SupportRequestStatus,
-  ): boolean {
-    const transitions: Record<SupportRequestStatus, SupportRequestStatus[]> = {
-      [SupportRequestStatus.NEW]: [
-        SupportRequestStatus.RECEIVED,
-        SupportRequestStatus.CLOSED,
-      ],
-      [SupportRequestStatus.RECEIVED]: [
-        SupportRequestStatus.IN_PROGRESS,
-        SupportRequestStatus.CLOSED,
-      ],
-      [SupportRequestStatus.IN_PROGRESS]: [
-        SupportRequestStatus.COMPLETED,
-        SupportRequestStatus.CLOSED,
-      ],
-      [SupportRequestStatus.COMPLETED]: [SupportRequestStatus.CLOSED],
-      [SupportRequestStatus.CLOSED]: [],
-    };
-    return transitions[current]?.includes(next) ?? false;
-  }
-
-  private validateAttachmentFile(fileName: string, mimeType: string): void {
-    const extension = extname(fileName).toLowerCase();
-    const normalizedMime = mimeType.toLowerCase().split(';')[0].trim();
-    const allowed: Record<string, string[]> = {
-      '.pdf': ['application/pdf'],
-      '.jpg': ['image/jpeg'],
-      '.jpeg': ['image/jpeg'],
-      '.png': ['image/png'],
-      '.gif': ['image/gif'],
-      '.txt': ['text/plain'],
-      '.csv': ['text/csv', 'application/vnd.ms-excel'],
-      '.doc': ['application/msword'],
-      '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
-      '.xls': ['application/vnd.ms-excel'],
-      '.xlsx': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-      '.ppt': ['application/vnd.ms-powerpoint'],
-      '.pptx': ['application/vnd.openxmlformats-officedocument.presentationml.presentation'],
-      '.zip': ['application/zip', 'application/x-zip-compressed'],
-    };
-    if (!allowed[extension]?.includes(normalizedMime)) {
-      throw new BadRequestException('Định dạng tệp không được phép.');
-    }
-  }
-
-  private sanitizeFileName(fileName: string): string {
-    return fileName
-      .normalize('NFKC')
-      .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_')
-      .replace(/[^\p{L}\p{N}._ -]/gu, '_')
-      .replace(/^\.+/, '')
-      .trim()
-      .slice(0, 255) || 'attachment';
-  }
-
-  private async nextCode(): Promise<string> {
-    return this.provider.nextCode();
   }
 
   private async audit(
@@ -398,19 +311,20 @@ export class SupportRequestService {
     event: SupportRequestEvent,
     metadata: Record<string, unknown> = {},
   ): Promise<void> {
-    const log = this.provider.createAuditLog({
+    const now = new Date();
+    const log: AuditLog = this.provider.createAudit({
       actorType: 'user',
       actorId: actor.id,
       event,
       resourceId: request.id,
       metadata,
       createdBy: actor.id,
-      createdDate: new Date(),
+      createdDate: now,
       modifiedBy: null,
       modifiedDate: null,
       deletedFlag: false,
     });
-    await this.provider.saveAuditLog(log);
+    await this.provider.saveAudit(log);
   }
 
   private toResponse(request: SupportRequest): SupportRequestResponseDto {
@@ -418,27 +332,19 @@ export class SupportRequestService {
       id: request.id,
       code: request.code,
       title: request.title,
+      description: request.description,
+      category: request.category,
+      priority: request.priority,
+      status: request.status,
       requesterId: request.requesterId,
       departmentId: request.departmentId,
-      priority: request.priority as SupportRequestPriority,
-      category: request.category as SupportRequestCategory,
-      description: request.description,
-      status: request.status as SupportRequestStatus,
-      createdAt: request.createdDate,
-      closedAt: request.closedAt,
       assigneeId: request.assigneeId,
+      closedAt: request.closedAt,
+      resolutionNote: request.resolutionNote,
+      resolvedAt: request.resolvedAt,
       closeReason: request.closeReason,
-    };
-  }
-
-  private toAttachmentResponse(attachment: Attachment): SupportRequestAttachmentDto {
-    return {
-      id: attachment.id,
-      fileName: attachment.fileName,
-      mime: attachment.mime,
-      size: Number(attachment.size),
-      checksum: attachment.checksum,
-      createdAt: attachment.createdDate,
+      createdAt: request.createdDate,
+      modifiedAt: request.modifiedDate,
     };
   }
 }

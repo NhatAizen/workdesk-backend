@@ -13,7 +13,7 @@ services:
       - workdesk-postgres-data:/var/lib/postgresql/data
 
   private-files:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: workdesk-private-files
     restart: unless-stopped
     command: server /data --console-address ":9001"

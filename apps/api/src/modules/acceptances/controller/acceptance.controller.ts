@@ -1,9 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
-  Header,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -17,9 +18,14 @@ import { UserRole } from '../../auth/constants/enums/user-role.enum';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../auth/auth.types';
 import { AcceptanceService } from '../service/acceptance.service';
+import { ListAcceptancesQuery } from '../dtos/query/list-acceptances.query';
 import { CreateAcceptanceFromTasksDto } from '../dtos/request/create-acceptance-from-tasks.dto';
 import { UpdateAcceptanceDto } from '../dtos/request/update-acceptance.dto';
+import { AcceptanceResponseDto } from '../dtos/response/acceptance-response.dto';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiParam, ApiTags } from '@nestjs/swagger';
 
+@ApiTags('acceptances')
+@ApiBearerAuth()
 @Controller('acceptances')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(UserRole.REQUESTER, UserRole.EXECUTOR, UserRole.COORDINATOR)
@@ -28,6 +34,7 @@ export class AcceptanceController {
 
   @Post('from-tasks')
   @Roles(UserRole.COORDINATOR)
+  @ApiCreatedResponse({ type: AcceptanceResponseDto })
   createFromTasks(
     @Body() dto: CreateAcceptanceFromTasksDto,
     @CurrentUser() actor: AuthenticatedUser,
@@ -36,16 +43,19 @@ export class AcceptanceController {
   }
 
   @Get()
+  @ApiOkResponse()
   findAll(
-    @Query('workOrderId') workOrderId: string,
+    @Query() filter: ListAcceptancesQuery,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.service.findAll(workOrderId, actor);
+    return this.service.findAll(filter, actor);
   }
 
   @Get(':id')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: AcceptanceResponseDto })
   findOne(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.service.findOne(id, actor);
@@ -53,8 +63,10 @@ export class AcceptanceController {
 
   @Patch(':id')
   @Roles(UserRole.COORDINATOR)
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: AcceptanceResponseDto })
   update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAcceptanceDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
@@ -63,17 +75,39 @@ export class AcceptanceController {
 
   @Post(':id/issue')
   @Roles(UserRole.COORDINATOR)
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: AcceptanceResponseDto })
   issue(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.service.issue(id, actor);
   }
 
+  @Get(':id/preview')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse()
+  preview(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.service.preview(id, actor);
+  }
+
+  @Delete(':id')
+  @Roles(UserRole.COORDINATOR)
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse()
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.service.remove(id, actor);
+  }
+
   @Get(':id/pdf')
-  @Header('Content-Type', 'application/pdf')
   async generatePdf(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ): Promise<StreamableFile> {
     const pdf = await this.service.generatePdf(id, actor);
