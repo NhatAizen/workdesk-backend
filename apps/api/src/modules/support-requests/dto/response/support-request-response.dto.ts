@@ -4,8 +4,9 @@ import {
   SupportRequestPriority,
   SupportRequestStatus,
 } from '../../../../database/entities/support-request.entity';
+import type { SupportRequestResponseInterface } from '../../interfaces/support-request.interface';
 
-export class SupportRequestResponseDto {
+export class SupportRequestResponseDto implements SupportRequestResponseInterface {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 

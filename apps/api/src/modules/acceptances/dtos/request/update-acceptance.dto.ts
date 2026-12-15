@@ -11,8 +11,9 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import type { UpdateAcceptanceInterface, UpdateAcceptanceItemInterface } from '../../interfaces/acceptance.interface';
 
-export class UpdateAcceptanceItemDto {
+export class UpdateAcceptanceItemDto implements UpdateAcceptanceItemInterface {
   @ApiProperty({ format: 'uuid', description: 'Task đã hoàn thành được đưa vào biên bản' })
   @IsUUID('4')
   sourceTaskId!: string;
@@ -30,7 +31,7 @@ export class UpdateAcceptanceItemDto {
   description?: string;
 }
 
-export class UpdateAcceptanceDto {
+export class UpdateAcceptanceDto implements UpdateAcceptanceInterface {
   @ApiPropertyOptional({ type: [UpdateAcceptanceItemDto] })
   @IsOptional()
   @IsArray()

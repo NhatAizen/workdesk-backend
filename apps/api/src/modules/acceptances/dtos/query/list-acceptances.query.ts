@@ -2,8 +2,9 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { AcceptanceStatus } from '../../constants/acceptance-status.enum';
+import type { ListAcceptancesQueryInterface } from '../../interfaces/acceptance.interface';
 
-export class ListAcceptancesQuery {
+export class ListAcceptancesQuery implements ListAcceptancesQueryInterface {
   @ApiPropertyOptional({ minimum: 1, default: 1 })
   @IsOptional()
   @Type(() => Number)

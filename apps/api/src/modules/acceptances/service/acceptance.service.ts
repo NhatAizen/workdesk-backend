@@ -14,6 +14,7 @@ import { Acceptance, AcceptanceItem, WorkTask } from '../../../database/entities
 import { AcceptanceStatus } from '../constants/acceptance-status.enum';
 import { AcceptanceEvent } from '../constants/acceptance-event.enum';
 import { ListAcceptancesQuery } from '../dtos/query/list-acceptances.query';
+import type { PaginatedAcceptancesInterface } from '../interfaces/acceptance.interface';
 import { AcceptanceProvider } from '../provider/acceptance.provider';
 import { CreateAcceptanceFromTasksDto } from '../dtos/request/create-acceptance-from-tasks.dto';
 import { UpdateAcceptanceDto } from '../dtos/request/update-acceptance.dto';
@@ -81,7 +82,10 @@ export class AcceptanceService {
     return this.toResponse(saved, items);
   }
 
-  async findAll(filter: ListAcceptancesQuery, actor: AuthenticatedUser) {
+  async findAll(
+    filter: ListAcceptancesQuery,
+    actor: AuthenticatedUser,
+  ): Promise<PaginatedAcceptancesInterface> {
     this.ensureInternalRead(actor);
     const { acceptances, total } = await this.provider.findAll(filter);
     const ids = acceptances.map((acceptance) => acceptance.id);

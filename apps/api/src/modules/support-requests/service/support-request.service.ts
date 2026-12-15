@@ -26,6 +26,7 @@ import { SupportRequestResponseDto } from '../dto/response/support-request-respo
 import { UpdateSupportRequestDto } from '../dto/request/update-support-request.dto';
 import { SupportRequestEvent } from '../constants/support-request-event.enum';
 import { SupportRequestProvider } from '../provider/support-request.provider';
+import type { PaginatedSupportRequestsInterface } from '../interfaces/support-request.interface';
 
 @Injectable()
 export class SupportRequestService {
@@ -71,7 +72,10 @@ export class SupportRequestService {
     return this.toResponse(saved);
   }
 
-  async findAll(filter: ListSupportRequestsQuery, actor: AuthenticatedUser) {
+  async findAll(
+    filter: ListSupportRequestsQuery,
+    actor: AuthenticatedUser,
+  ): Promise<PaginatedSupportRequestsInterface> {
     const requesterId = actor.role === UserRole.REQUESTER ? actor.id : undefined;
     const assigneeId = actor.role === UserRole.EXECUTOR ? actor.id : undefined;
     const { requests, total } = await this.provider.findAll(filter, requesterId, assigneeId);

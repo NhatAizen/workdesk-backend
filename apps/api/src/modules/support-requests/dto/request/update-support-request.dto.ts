@@ -6,8 +6,9 @@ import {
   SupportRequestPriority,
   SupportRequestStatus,
 } from '../../../../database/entities/support-request.entity';
+import type { UpdateSupportRequestInterface } from '../../interfaces/support-request.interface';
 
-export class UpdateSupportRequestDto {
+export class UpdateSupportRequestDto implements UpdateSupportRequestInterface {
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)

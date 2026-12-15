@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { AcceptanceItemInterface, AcceptanceResponseInterface } from '../../interfaces/acceptance.interface';
 
-export class AcceptanceItemResponseDto {
+export class AcceptanceItemResponseDto implements AcceptanceItemInterface {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
@@ -17,7 +18,7 @@ export class AcceptanceItemResponseDto {
   sourceTaskSnapshot!: Record<string, unknown>;
 }
 
-export class AcceptanceResponseDto {
+export class AcceptanceResponseDto implements AcceptanceResponseInterface {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 

@@ -2,8 +2,9 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {IsEnum,IsInt,IsOptional,IsString,IsUUID,Max,MaxLength,Min,} from 'class-validator';
 import {SupportRequestCategory,SupportRequestPriority,SupportRequestStatus,} from '../../../../database/entities/support-request.entity';
+import type { ListSupportRequestsQueryInterface } from '../../interfaces/support-request.interface';
 
-export class ListSupportRequestsQuery {
+export class ListSupportRequestsQuery implements ListSupportRequestsQueryInterface {
   @ApiPropertyOptional({ minimum: 1, default: 1 })
   @IsOptional()
   @Type(() => Number)

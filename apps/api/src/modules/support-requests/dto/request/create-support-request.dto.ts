@@ -5,8 +5,9 @@ import {
   SupportRequestCategory,
   SupportRequestPriority,
 } from '../../../../database/entities/support-request.entity';
+import type { CreateSupportRequestInterface } from '../../interfaces/support-request.interface';
 
-export class CreateSupportRequestDto {
+export class CreateSupportRequestDto implements CreateSupportRequestInterface {
   @ApiProperty({ example: 'Không xem được báo cáo tồn quỹ', maxLength: 255 })
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()

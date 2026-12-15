@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ArrayMinSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import type { CreateAcceptanceFromTasksInterface } from '../../interfaces/acceptance.interface';
 
-export class CreateAcceptanceFromTasksDto {
+export class CreateAcceptanceFromTasksDto implements CreateAcceptanceFromTasksInterface {
   @ApiProperty({ description: 'UUID phiếu công việc' })
   @IsUUID('4')
   workOrderId!: string;
