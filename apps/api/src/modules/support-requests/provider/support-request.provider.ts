@@ -35,8 +35,9 @@ export class SupportRequestProvider {
     if (filter.priority) query.andWhere('request.priority = :priority', { priority: filter.priority });
     if (filter.category) query.andWhere('request.category = :category', { category: filter.category });
     if (filter.search?.trim()) {
-      query.andWhere('(request.code ILIKE :search OR request.title ILIKE :search)', {
-        search: `%${filter.search.trim()}%`,
+      const escapedSearch = filter.search.trim().replace(/[\\%_]/g, (character) => `\\${character}`);
+      query.andWhere("(request.code ILIKE :search ESCAPE '\\' OR request.title ILIKE :search ESCAPE '\\')", {
+        search: `%${escapedSearch}%`,
       });
     }
 

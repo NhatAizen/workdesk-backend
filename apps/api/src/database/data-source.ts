@@ -12,6 +12,7 @@ import { RemoveLegacyIntakeArtifacts1740007000000 } from './migrations/174000700
 import { CreateSupportRequestsTable1740008000000 } from './migrations/1740008000000-CreateSupportRequestsTable';
 import { AddSupportRequestResolution1740009000000 } from './migrations/1740009000000-AddSupportRequestResolution';
 import { AlignAcceptanceSchema1740010000000 } from './migrations/1740010000000-AlignAcceptanceSchema';
+import { SetAcceptanceDraftStatus1740011000000 } from './migrations/1740011000000-SetAcceptanceDraftStatus';
 
 config({ path: resolve(__dirname, '../../../../.env') });
 
@@ -29,6 +30,7 @@ export default new DataSource({
     CreateSupportRequestsTable1740008000000,
     AddSupportRequestResolution1740009000000,
     AlignAcceptanceSchema1740010000000,
+    SetAcceptanceDraftStatus1740011000000,
   ],
   synchronize: false,
 });

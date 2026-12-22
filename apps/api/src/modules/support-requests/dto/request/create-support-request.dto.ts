@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import {
   SupportRequestCategory,
   SupportRequestPriority,
@@ -15,18 +15,19 @@ export class CreateSupportRequestDto implements CreateSupportRequestInterface {
   @MaxLength(255)
   title!: string;
 
-  @ApiPropertyOptional({ type: String, nullable: true })
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 2000 })
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string | null;
 
   @ApiPropertyOptional({ enum: SupportRequestCategory, default: SupportRequestCategory.SUPPORT })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(SupportRequestCategory)
   category?: SupportRequestCategory;
 
   @ApiPropertyOptional({ enum: SupportRequestPriority, default: SupportRequestPriority.MEDIUM })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(SupportRequestPriority)
   priority?: SupportRequestPriority;
 

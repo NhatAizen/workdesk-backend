@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import {
   SupportRequestCategory,
   SupportRequestPriority,
@@ -10,30 +10,31 @@ import type { UpdateSupportRequestInterface } from '../../interfaces/support-req
 
 export class UpdateSupportRequestDto implements UpdateSupportRequestInterface {
   @ApiPropertyOptional({ maxLength: 255 })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
   @MinLength(1)
   @MaxLength(255)
   title?: string;
 
-  @ApiPropertyOptional({ type: String, nullable: true })
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 2000 })
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string | null;
 
   @ApiPropertyOptional({ enum: SupportRequestCategory })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(SupportRequestCategory)
   category?: SupportRequestCategory;
 
   @ApiPropertyOptional({ enum: SupportRequestPriority })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(SupportRequestPriority)
   priority?: SupportRequestPriority;
 
   @ApiPropertyOptional({ enum: SupportRequestStatus })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(SupportRequestStatus)
   status?: SupportRequestStatus;
 

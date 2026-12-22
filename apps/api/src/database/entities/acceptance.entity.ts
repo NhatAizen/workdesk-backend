@@ -12,7 +12,7 @@ export class Acceptance extends BaseEntity {
   @Column({ type: 'integer' })
   version!: number;
 
-  @Column({ type: 'varchar', length: 150, default: 'draft' })
+  @Column({ type: 'varchar', length: 150, default: 'Nháp' })
   status!: string;
 
   @Column({ name: 'party_a', type: 'varchar', length: 255 })

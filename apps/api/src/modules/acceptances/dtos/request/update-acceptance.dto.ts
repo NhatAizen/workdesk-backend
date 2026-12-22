@@ -1,13 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -20,6 +20,7 @@ export class UpdateAcceptanceItemDto implements UpdateAcceptanceItemInterface {
 
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsNotEmpty()
   @IsString()
   @MaxLength(255)
@@ -27,7 +28,9 @@ export class UpdateAcceptanceItemDto implements UpdateAcceptanceItemInterface {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
+  @IsNotEmpty()
   description?: string;
 }
 
@@ -42,6 +45,7 @@ export class UpdateAcceptanceDto implements UpdateAcceptanceInterface {
 
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsNotEmpty()
   @IsString()
   @MaxLength(255)
@@ -49,7 +53,7 @@ export class UpdateAcceptanceDto implements UpdateAcceptanceInterface {
 
   @ApiPropertyOptional({ format: 'date' })
   @IsOptional()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
   acceptanceDate?: string;
 
   @ApiPropertyOptional({ maxLength: 150 })
@@ -60,13 +64,17 @@ export class UpdateAcceptanceDto implements UpdateAcceptanceInterface {
 
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   partyA?: string;
 
   @ApiPropertyOptional({ maxLength: 255 })
   @IsOptional()
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
+  @IsNotEmpty()
   @MaxLength(255)
   partyB?: string;
 

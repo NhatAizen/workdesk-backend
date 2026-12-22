@@ -78,9 +78,10 @@ export class AcceptanceProvider {
     if (filter.status) {
       query.andWhere('acceptance.status = :status', { status: filter.status });
     }
-    if (filter.search) {
-      query.andWhere('(acceptance.code ILIKE :search OR acceptance.title ILIKE :search)', {
-        search: `%${filter.search}%`,
+    if (filter.search?.trim()) {
+      const escapedSearch = filter.search.trim().replace(/[\\%_]/g, (character) => `\\${character}`);
+      query.andWhere("(acceptance.code ILIKE :search ESCAPE '\\' OR acceptance.title ILIKE :search ESCAPE '\\')", {
+        search: `%${escapedSearch}%`,
       });
     }
     const [acceptances, total] = await query
